@@ -1,0 +1,67 @@
+// Telegram TradingView Signal Bot (Full Version) // Instructions: Replace TELEGRAM_TOKEN and CHART_URL before deployment.
+
+const TelegramBot = require('node-telegram-bot-api'); const puppeteer = require('puppeteer'); const Tesseract = require('tesseract.js'); const fs = require('fs');
+
+// ===== CONFIG ===== const TELEGRAM_TOKEN = 'YOUR_TOKEN_HERE'; const CHART_URL = 'YOUR_TRADINGVIEW_CHART_URL';
+
+// File DB for users const USERS_FILE = 'users.json'; let users = {}; if (fs.existsSync(USERS_FILE)) users = JSON.parse(fs.readFileSync(USERS_FILE));
+
+function saveUsers() { fs.writeFileSync(USERS_FILE, JSON.stringify(users, null, 2)); }
+
+// Start bot const bot = new TelegramBot(TELEGRAM_TOKEN, { polling: true });
+
+bot.onText(//start/, msg => { const id = msg.chat.id.toString();
+
+if (!users[id]) {
+    users[id] = {
+        startTime: Date.now(),
+        premium: false
+    };
+    saveUsers();
+}
+
+bot.sendMessage(id, "به ربات سیگنال خوش آمدید!\nشما 3 روز تست رایگان دارید.");
+
+});
+
+function isActive(id) { const u = users[id]; if (!u) return false;
+
+// 3 days free trial
+if (!u.premium) {
+    const diff = Date.now() - u.startTime;
+    if (diff < 3 * 24 * 60 * 60 * 1000) return true;
+    return false;
+}
+
+return true;
+
+}
+
+let lastSignal = null;
+
+async function checkChart() { try { const browser = await puppeteer.launch({ headless: true }); const page = await browser.newPage(); await page.goto(CHART_URL, { waitUntil: 'networkidle2' });
+
+const shot = await page.screenshot();
+    await browser.close();
+
+    const { data: { text } } = await Tesseract.recognize(shot, 'eng');
+
+    let signal = null;
+    if (text.includes('BUY')) signal = 'BUY';
+    else if (text.includes('SELL')) signal = 'SELL';
+
+    if (signal && signal !== lastSignal) {
+        lastSignal = signal;
+
+        Object.keys(users).forEach(id => {
+            if (isActive(id)) bot.sendMessage(id, `📢 سیگنال جدید: ${signal}`);
+            else bot.sendMessage(id, "⛔️ دوره تست تمام شده. برای اشتراک پیام بدهید.");
+        });
+    }
+} catch (e) {
+    console.log('Error:', e);
+}
+
+}
+
+// Check every 10 seconds setInterval(checkChart, 10000);
